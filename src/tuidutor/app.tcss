@@ -1,0 +1,320 @@
+Screen {
+    background: $surface;
+}
+
+Header {
+    background: $primary;
+    color: $text;
+}
+
+Footer {
+    background: $panel;
+}
+
+#body {
+    height: 1fr;
+}
+
+/* ------------------------------------------------------------------ */
+/* Barra lateral                                                       */
+/* ------------------------------------------------------------------ */
+#sidebar {
+    width: 36;
+    padding: 0 1;
+    background: $panel;
+    border-right: solid $primary 35%;
+}
+
+#brand {
+    padding-top: 1;
+    color: $accent;
+    text-style: bold;
+}
+
+#brand-sub {
+    color: $text-muted;
+    padding-bottom: 1;
+}
+
+.section {
+    height: 1;
+    margin-top: 1;
+    color: $text-muted;
+    text-style: bold;
+}
+
+.grow {
+    width: 1fr;
+}
+
+#open-row {
+    height: 3;
+}
+
+#path-input {
+    width: 1fr;
+}
+
+#btn-open {
+    width: 9;
+    margin-left: 1;
+}
+
+#recent {
+    height: auto;
+    max-height: 7;
+    border: round $primary 25%;
+    background: $surface;
+}
+
+#recent ListItem {
+    height: 2;
+    padding: 0 1;
+}
+
+#stats {
+    height: auto;
+    margin-top: 1;
+    padding: 1;
+    background: $boost;
+    border: round $primary 25%;
+}
+
+#search {
+    height: 3;
+}
+
+#state-filter {
+    width: 100%;
+}
+
+#tags-head {
+    height: 2;
+}
+
+#tags-head .section {
+    margin-top: 1;
+}
+
+Button.link {
+    height: 1;
+    min-width: 0;
+    width: 8;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: $accent;
+    text-style: underline;
+}
+
+#tags {
+    height: auto;
+    max-height: 10;
+    border: round $primary 25%;
+    background: $surface;
+}
+
+#tags ListItem {
+    height: 1;
+    padding: 0 1;
+}
+
+Button.wide {
+    width: 100%;
+    height: 3;
+    margin-top: 1;
+}
+
+#progress {
+    height: 1;
+    margin-top: 1;
+}
+
+#lt-status {
+    height: 2;
+    margin-top: 1;
+    color: $text-muted;
+}
+
+#side-buttons {
+    height: 3;
+    margin-top: 1;
+}
+
+#side-buttons Button {
+    width: 1fr;
+    margin-right: 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Área principal                                                      */
+/* ------------------------------------------------------------------ */
+#main {
+    width: 1fr;
+    padding: 0 1;
+}
+
+#entries {
+    height: 1fr;
+    min-height: 8;
+}
+
+#empty-hint {
+    height: 1fr;
+    content-align: center middle;
+    text-align: center;
+    color: $text-muted;
+}
+
+#editor {
+    height: 46%;
+    min-height: 18;
+    border-top: solid $primary 40%;
+    padding: 0 1;
+}
+
+#editor-head {
+    height: 3;
+}
+
+#editor-head Static {
+    width: 1fr;
+    content-align: left middle;
+}
+
+#editor-actions {
+    width: auto;
+    height: 3;
+}
+
+#editor-actions Button {
+    margin-left: 1;
+}
+
+#source-info {
+    height: 5;
+    padding: 0 1;
+    background: $boost;
+    border: round $primary 25%;
+    overflow-y: auto;
+}
+
+#translation-forms {
+    height: 1fr;
+    margin-top: 1;
+}
+
+.form-label {
+    height: 1;
+    color: $text-muted;
+    text-style: bold;
+}
+
+.translation-area {
+    height: 7;
+    min-height: 4;
+    border: round $primary 35%;
+}
+
+#meta-row {
+    height: 3;
+    margin-top: 1;
+}
+
+#meta-row Input {
+    width: 1fr;
+}
+
+#meta-row Select {
+    width: 14;
+    margin-left: 1;
+}
+
+#meta-row Button {
+    width: 10;
+    margin-left: 1;
+}
+
+#note-input {
+    height: 3;
+}
+
+#status {
+    height: 1;
+    padding: 0 1;
+    background: $panel;
+    color: $text-muted;
+}
+
+/* ------------------------------------------------------------------ */
+/* Diálogos                                                            */
+/* ------------------------------------------------------------------ */
+ModalScreen {
+    align: center middle;
+    background: $background 60%;
+}
+
+.dialog {
+    width: 68;
+    height: auto;
+    max-width: 92%;
+    padding: 1 2;
+    background: $surface;
+    border: thick $primary;
+}
+
+.dialog-settings {
+    width: 76;
+}
+
+.dialog-help {
+    width: 82;
+}
+
+.dialog-title {
+    color: $accent;
+    text-style: bold;
+    padding-bottom: 1;
+}
+
+.dialog-message {
+    padding: 1 0;
+}
+
+.dialog-hint {
+    color: $text-muted;
+    text-style: italic;
+    padding-bottom: 1;
+}
+
+.dialog-buttons {
+    height: 3;
+    margin-top: 1;
+    align-horizontal: right;
+}
+
+.dialog-buttons Button {
+    margin-left: 1;
+}
+
+.dialog-settings Label {
+    color: $text-muted;
+    text-style: bold;
+}
+
+.dialog-settings Input {
+    margin-bottom: 1;
+}
+
+.field-row {
+    height: auto;
+}
+
+.field {
+    width: 1fr;
+    margin-right: 1;
+}
+
+.help-text {
+    padding: 0 1;
+}

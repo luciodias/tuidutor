@@ -30,6 +30,7 @@ from textual.widgets import (
     TextArea,
 )
 from textual.worker import Worker
+from textual.widget import Widget
 
 from .db import Database, EntryMeta, normalize_tags
 from .po import (
@@ -251,7 +252,6 @@ A edição fica em memória até Ctrl+S gravar. Tags, nota e avaliação
 são persistidas no SQLite imediatamente ao clicar em Aplicar.
 Traduções automáticas ficam em cache no SQLite e entram como fuzzy.
 """
-    BINDINGS = [Binding("escape,question_mark", "close", "Fechar", show=False)]
 
     def compose(self) -> ComposeResult:
         with Container(classes="dialog dialog-help"):
@@ -593,17 +593,17 @@ class TuiDutorApp(App[None]):
             result.append(index)
         return result
 
-    def _state_cell(self, entry: object) -> Text:
+    def _state_cell(self, entry: polib.POEntry) -> Text:
         assert self.doc is not None
-        state = entry_state(entry, self.doc.plural_count)  # type: ignore[arg-type]
+        state = entry_state(entry, self.doc.plural_count)
         label, color = STATE_CELLS[state]
         return Text(label, style=color)
 
-    def _target_cell(self, entry: object) -> Text:
+    def _target_cell(self, entry: polib.POEntry) -> Text:
         assert self.doc is not None
         values = [
             value
-            for value in translation_values(entry, self.doc.plural_count)  # type: ignore[arg-type]
+            for value in translation_values(entry, self.doc.plural_count)
             if value.strip()
         ]
         if not values:
@@ -706,29 +706,24 @@ class TuiDutorApp(App[None]):
         if self.current_key != key:
             await self._load_entry(key)
 
-    def _source_renderable(self, index: int, entry: object) -> Text:
+    def _source_renderable(self, index: int, entry: polib.POEntry) -> Text:
         assert self.doc is not None
-        e = entry
         text = Text()
         meta_bits: list[str] = [f"#{index + 1}"]
-        flags = getattr(e, "flags", [])
-        if flags:
-            meta_bits.append("flags: " + ", ".join(flags))
-        occurrences = getattr(e, "occurrences", [])
-        if occurrences:
-            meta_bits.append(f"{len(occurrences)} referência(s)")
+        if entry.flags:
+            meta_bits.append("flags: " + ", ".join(entry.flags))
+        if entry.occurrences:
+            meta_bits.append(f"{len(entry.occurrences)} referência(s)")
         text.append("  ·  ".join(meta_bits), style="dim")
         text.append("\n\nmsgid", style="bold cyan")
-        text.append("\n" + getattr(e, "msgid", ""))
-        msgctxt = getattr(e, "msgctxt", None)
-        if msgctxt:
+        text.append("\n" + entry.msgid)
+        if entry.msgctxt:
             text.append("\n\nmsgctxt", style="bold cyan")
-            text.append("\n" + msgctxt)
-        plural = getattr(e, "msgid_plural", None)
-        if plural:
+            text.append("\n" + entry.msgctxt)
+        if entry.msgid_plural:
             text.append("\n\nmsgid_plural", style="bold cyan")
-            text.append("\n" + plural)
-        comments = getattr(e, "comment", "") or getattr(e, "tcomment", "")
+            text.append("\n" + entry.msgid_plural)
+        comments = entry.comment or entry.tcomment
         if comments:
             text.append("\n\n")
             text.append(one_line(comments, 400), style="dim italic")
@@ -753,13 +748,13 @@ class TuiDutorApp(App[None]):
             text.append(f"  linha {entry.linenum}", style="dim")
         return text
 
-    async def _render_forms(self, entry: object, *, focus: bool = False) -> None:
+    async def _render_forms(self, entry: polib.POEntry, *, focus: bool = False) -> None:
         assert self.doc is not None
         container = self.query_one("#translation-forms", VerticalScroll)
         await container.remove_children()
-        nplurals = self.doc.plural_count if getattr(entry, "msgid_plural", None) else 1
-        values = translation_values(entry, self.doc.plural_count)  # type: ignore[arg-type]
-        widgets: list[object] = []
+        nplurals = self.doc.plural_count if entry.msgid_plural else 1
+        values = translation_values(entry, self.doc.plural_count)
+        widgets: list[Widget] = []
         for position in range(max(1, nplurals)):
             label = (
                 "Tradução"
@@ -777,7 +772,7 @@ class TuiDutorApp(App[None]):
                     placeholder="Digite a tradução…",
                 )
             )
-        await container.mount_all(widgets)  # type: ignore[arg-type]
+        await container.mount_all(widgets)
         if focus:
             areas = list(self.query(TextArea))
             if areas:
