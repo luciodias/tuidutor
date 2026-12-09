@@ -244,28 +244,33 @@ class HelpScreen(ModalScreen[None]):
 [bold]tuidutor[/] — visualizar, traduzir, editar e avaliar arquivos PO
 
 [bold]Atalhos[/]
-Ctrl+O        focar o campo de caminho do arquivo
+[bold]a[/]             retorna ao item não OK anterior
+[bold]s[/]             aprova a entrada atual (confirma e remove fuzzy)
+[bold]w[/]             edita a tradução manualmente
+[bold]d[/]             vai ao próximo item não OK (vazio ou fuzzy)
+Esc           volta do editor para a lista
 Ctrl+S        gravar o .po (cria backup)
+Ctrl+O        focar o campo de caminho do arquivo
 Ctrl+T        traduzir a entrada atual com LibreTranslate
 Ctrl+B        traduzir em lote as entradas não traduzidas visíveis
 Ctrl+N/P      próxima / entrada anterior
-Ctrl+J / F8   próximo item não OK (vazio ou fuzzy)
-Ctrl+L / F9   item não OK anterior
-Ctrl+K        buscar
-F2            focar a tradução (edição manual)
+F8 / Ctrl+J   alias de d (próximo não OK)
+F9 / Ctrl+L   alias de a (não OK anterior)
+F2            alias de w (edição manual)
 F5            traduzir e editar manualmente
 Ctrl+Enter    aplicar tradução/tags e ir ao próximo não OK
 F3            alternar marca fuzzy
 F4            aplicar tags, avaliação e nota
+Ctrl+K        buscar
 Ctrl+,        configurações do LibreTranslate
-Esc           cancelar tradução em andamento
 ?             esta ajuda
 Q             sair
 
 [bold]Fluxo[/]
+a/s/w/d funcionam com a lista focada; ao digitar no editor, as letras
+são inseridas normalmente. Use Esc para voltar à lista após editar.
 ↑/↓ percorre a tabela; digite a tradução no painel inferior.
-Use F8 para pular ao próximo item vazio/fuzzy e F5 para traduzir
-e já posicionar o cursor para revisão manual.
+Use d para pular ao próximo item vazio/fuzzy e w para editar.
 A edição fica em memória até Ctrl+S gravar. Tags, nota e avaliação
 são persistidas no SQLite imediatamente ao clicar em Aplicar.
 Traduções automáticas ficam em cache no SQLite e entram como fuzzy.
@@ -296,13 +301,17 @@ class TuiDutorApp(App[None]):
     SUB_TITLE = "tradutor PO"
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("ctrl+o", "focus_open", "Abrir"),
+        Binding("ctrl+o", "focus_open", "Abrir", show=False),
+        Binding("a", "previous_pending", "Retorna"),
+        Binding("s", "approve_current", "Aprova"),
+        Binding("w", "focus_translation", "Edita"),
+        Binding("d", "next_pending", "Próximo"),
         Binding("ctrl+s", "save_file", "Salvar"),
-        Binding("ctrl+t", "translate_current", "Traduzir"),
-        Binding("ctrl+b", "translate_pending", "Lote"),
+        Binding("ctrl+t", "translate_current", "Traduzir", show=False),
+        Binding("ctrl+b", "translate_pending", "Lote", show=False),
         Binding("ctrl+n", "next_entry", "Próxima", show=False),
         Binding("ctrl+p", "previous_entry", "Anterior", show=False),
-        Binding("ctrl+j,f8", "next_pending", "Não OK", priority=True),
+        Binding("ctrl+j,f8", "next_pending", "Não OK", show=False, priority=True),
         Binding(
             "ctrl+l,f9",
             "previous_pending",
@@ -310,7 +319,7 @@ class TuiDutorApp(App[None]):
             show=False,
             priority=True,
         ),
-        Binding("ctrl+k", "focus_search", "Buscar"),
+        Binding("ctrl+k", "focus_search", "Buscar", show=False),
         Binding("ctrl+r", "reload_file", "Recarregar", show=False),
         Binding("f2", "focus_translation", "Editar", show=False),
         Binding("f3", "toggle_fuzzy", "Fuzzy", show=False),
@@ -397,7 +406,7 @@ class TuiDutorApp(App[None]):
                     classes="wide",
                 )
                 yield Button(
-                    "Próximo não OK (F8)",
+                    "Próximo não OK (d)",
                     id="btn-next-pending",
                     classes="wide",
                 )
@@ -463,8 +472,7 @@ class TuiDutorApp(App[None]):
         )
         self.query_one("#empty-hint", Static).display = True
         self._set_status(
-            "Ctrl+O abrir · Ctrl+S salvar · Ctrl+T traduzir · "
-            "F8 próximo não OK · ? ajuda"
+            "a retorna · s aprova · w edita · d próximo · Ctrl+S salva · ? ajuda"
         )
 
         await self._refresh_recent()
@@ -979,6 +987,42 @@ class TuiDutorApp(App[None]):
     def action_apply_meta(self) -> None:
         self.apply_meta()
 
+    def action_approve_current(self) -> None:
+        """Confirma a tradução atual e remove a marca fuzzy."""
+        if self.doc is None or self.current_key is None:
+            self.notify("Selecione uma entrada primeiro.", severity="warning")
+            return
+        if self._translation_running():
+            self.notify(
+                "Cancele a tradução em andamento (Esc) antes de aprovar.",
+                severity="warning",
+            )
+            return
+        index = self.doc.index_for_row_key(self.current_key)
+        if index is None:
+            return
+        self._commit_editor()
+        entry = self.doc.entry_at(index)
+        if not is_translated(entry, self.doc.plural_count):
+            self.notify(
+                "Preencha a tradução antes de aprovar.",
+                severity="warning",
+            )
+            self._set_status("Nada para aprovar: a tradução está vazia.")
+            return
+        self.apply_meta()
+        removed = self.doc.set_fuzzy(index, False)
+        self._update_row(index)
+        self._refresh_stats()
+        self._update_title()
+        self._entry_meta_updated(index)
+        self._refresh_table(keep_key=self.current_key)
+        detail = " Marca fuzzy removida." if removed else ""
+        self._set_status(
+            f"Entrada #{index + 1} aprovada.{detail} Pressione d para avançar."
+        )
+        self.notify("Entrada aprovada.", timeout=3)
+
     def action_toggle_fuzzy(self) -> None:
         self._commit_editor()
         if self.doc is None or self.current_key is None:
@@ -1217,6 +1261,12 @@ class TuiDutorApp(App[None]):
                 cancelled = True
         if cancelled:
             self._set_status("Cancelando tradução…")
+            return
+        # Sem tradução em andamento, Esc devolve o foco à lista para
+        # permitir navegar e aprovar com as teclas a/s/w/d.
+        table = self.query_one("#entries", DataTable)
+        if self.current_key is not None and table.display:
+            table.focus()
 
     def _check_libretranslate(self) -> None:
         self._check_lt()
@@ -1335,8 +1385,7 @@ class TuiDutorApp(App[None]):
             table.focus()
             label = "vazia" if state == STATE_UNTRANSLATED else "fuzzy"
             self._set_status(
-                f"Entrada #{index + 1} ({label}) — "
-                "Ctrl+T traduzir · F5 traduzir+editar · F2 editar."
+                f"Entrada #{index + 1} ({label}) — w editar · s aprovar · d próximo."
             )
             return
         self.notify(

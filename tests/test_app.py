@@ -228,3 +228,56 @@ async def test_translate_and_edit_focuses_editor(
 
         assert app.doc.entries[1].msgstr == "PT:Bye"
         assert isinstance(app.focused, TextArea)
+
+
+async def test_aswd_flow_and_typing_in_editor(po_path: Path, tmp_path: Path) -> None:
+    app = TuiDutorApp(
+        path=po_path,
+        db_path=tmp_path / "meta.sqlite3",
+        check_connection=False,
+    )
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        assert app.doc is not None
+        table = app.query_one("#entries", DataTable)
+        table.focus()
+        await pilot.pause()
+
+        active = {key for key in app.active_bindings}
+        assert {"a", "s", "w", "d"}.issubset(active)
+
+        await pilot.press("d")
+        await _wait_for_key(pilot, app, app.doc.row_key(1))
+        await pilot.press("a")
+        await _wait_for_key(pilot, app, app.doc.row_key(4))
+        await pilot.press("d")
+        await _wait_for_key(pilot, app, app.doc.row_key(1))
+
+        await pilot.press("w")
+        await pilot.pause()
+        area = app.query_one(TextArea)
+        assert isinstance(app.focused, TextArea)
+        area.text = ""
+        await pilot.press("a", "s", "w", "d")
+        await pilot.pause()
+        assert area.text == "aswd"
+        assert app.current_key == app.doc.row_key(1)
+
+        area.text = "Adeus"
+        await pilot.press("escape")
+        await pilot.pause()
+        assert isinstance(app.focused, DataTable)
+
+        await pilot.press("s")
+        await pilot.pause()
+        await pilot.pause()
+        assert app.doc.entries[1].msgstr == "Adeus"
+        assert app.current_key == app.doc.row_key(1)
+
+        await pilot.press("d")
+        await _wait_for_key(pilot, app, app.doc.row_key(3))
+        await pilot.press("s")
+        await pilot.pause()
+        await pilot.pause()
+        assert "fuzzy" not in app.doc.entries[3].flags
