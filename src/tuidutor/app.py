@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
+from typing import Any, ClassVar, cast
 
 import polib
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
-from textual.binding import Binding
+from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.timer import Timer
+from textual.widget import Widget
 from textual.widgets import (
     Button,
     DataTable,
@@ -30,7 +34,6 @@ from textual.widgets import (
     TextArea,
 )
 from textual.worker import Worker
-from textual.widget import Widget
 
 from .db import Database, EntryMeta, normalize_tags
 from .po import (
@@ -73,7 +76,7 @@ RATING_OPTIONS: list[tuple[str, str]] = [
 ]
 
 STATE_CELLS: dict[str, tuple[str, str]] = {
-    STATE_TRANSLATED: ("✓ traduzido", "green"),
+    STATE_TRANSLATED: ("✓ trad.", "green"),
     STATE_FUZZY: ("◐ fuzzy", "yellow"),
     STATE_UNTRANSLATED: ("○ vazio", "red"),
 }
@@ -92,7 +95,9 @@ def one_line(value: str, limit: int = 240) -> str:
 class ConfirmScreen(ModalScreen[bool]):
     """Confirmação simples de descarte."""
 
-    BINDINGS = [Binding("escape", "cancel", "Cancelar", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape", "cancel", "Cancelar", show=False)
+    ]
 
     def __init__(self, message: str, *, confirm_label: str = "Descartar") -> None:
         super().__init__()
@@ -122,7 +127,9 @@ class ConfirmScreen(ModalScreen[bool]):
 class QuitScreen(ModalScreen[str | None]):
     """Pergunta o que fazer com alterações não salvas ao sair."""
 
-    BINDINGS = [Binding("escape", "cancel", "Cancelar", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape", "cancel", "Cancelar", show=False)
+    ]
 
     def compose(self) -> ComposeResult:
         with Container(classes="dialog"):
@@ -155,7 +162,7 @@ class QuitScreen(ModalScreen[str | None]):
 class SettingsScreen(ModalScreen[TranslateConfig | None]):
     """Configurações de conexão e comportamento da tradução automática."""
 
-    BINDINGS = [
+    BINDINGS: ClassVar[list[BindingType]] = [
         Binding("escape", "cancel", "Cancelar", show=False),
         Binding("ctrl+s", "save", "Salvar", show=False),
     ]
@@ -167,26 +174,27 @@ class SettingsScreen(ModalScreen[TranslateConfig | None]):
     def compose(self) -> ComposeResult:
         with Container(classes="dialog dialog-settings"):
             yield Static("Configurações", classes="dialog-title")
-            yield Static(
-                "O LibreTranslate pode rodar localmente: "
-                "docker run -p 5000:5000 libretranslate/libretranslate",
-                classes="dialog-hint",
-            )
-            yield Label("URL do LibreTranslate")
-            yield Input(self.config.url, id="set-url")
-            yield Label("Chave de API (opcional)")
-            yield Input(self.config.api_key, password=True, id="set-key")
-            with Horizontal(classes="field-row"):
-                with Vertical(classes="field"):
-                    yield Label("Origem (auto = detectar)")
-                    yield Input(self.config.source, id="set-source")
-                with Vertical(classes="field"):
-                    yield Label("Destino (ex.: pt, en, es)")
-                    yield Input(self.config.target, id="set-target")
-            yield Label("Intervalo entre requisições em lote (segundos)")
-            yield Input(str(self.config.delay), id="set-delay")
+            with VerticalScroll(id="settings-body"):
+                yield Static(
+                    "O LibreTranslate pode rodar localmente: "
+                    "docker run -p 5000:5000 libretranslate/libretranslate",
+                    classes="dialog-hint",
+                )
+                yield Label("URL do LibreTranslate")
+                yield Input(self.config.url, id="set-url")
+                yield Label("Chave de API (opcional)")
+                yield Input(self.config.api_key, password=True, id="set-key")
+                with Horizontal(classes="field-row"):
+                    with Vertical(classes="field"):
+                        yield Label("Origem (auto = detectar)")
+                        yield Input(self.config.source, id="set-source")
+                    with Vertical(classes="field"):
+                        yield Label("Destino (ex.: pt, en, es)")
+                        yield Input(self.config.target, id="set-target")
+                yield Label("Intervalo entre requisições em lote (segundos)")
+                yield Input(str(self.config.delay), id="set-delay")
             with Horizontal(classes="dialog-buttons"):
-                yield Button("Salvar", id="set-save", variant="primary")
+                yield Button("Salvar (Ctrl+S)", id="set-save", variant="primary")
                 yield Button("Cancelar", id="set-cancel")
 
     @on(Button.Pressed, "#set-save")
@@ -227,9 +235,11 @@ class SettingsScreen(ModalScreen[TranslateConfig | None]):
 
 
 class HelpScreen(ModalScreen[None]):
-    BINDINGS = [Binding("escape,question_mark", "close", "Fechar", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape,question_mark", "close", "Fechar", show=False)
+    ]
 
-    HELP = """\
+    HELP_TEXT = """\
 [bold]tuidutor[/] — visualizar, traduzir, editar e avaliar arquivos PO
 
 [bold]Atalhos[/]
@@ -256,7 +266,8 @@ Traduções automáticas ficam em cache no SQLite e entram como fuzzy.
     def compose(self) -> ComposeResult:
         with Container(classes="dialog dialog-help"):
             yield Static("Ajuda", classes="dialog-title")
-            yield Static(self.HELP, classes="help-text")
+            with VerticalScroll(id="help-body"):
+                yield Static(self.HELP_TEXT, classes="help-text")
             with Horizontal(classes="dialog-buttons"):
                 yield Button("Fechar", id="help-close", variant="primary")
 
@@ -276,7 +287,7 @@ class TuiDutorApp(App[None]):
     TITLE = "tuidutor"
     SUB_TITLE = "tradutor PO"
 
-    BINDINGS = [
+    BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+o", "focus_open", "Abrir"),
         Binding("ctrl+s", "save_file", "Salvar"),
         Binding("ctrl+t", "translate_current", "Traduzir"),
@@ -304,6 +315,7 @@ class TuiDutorApp(App[None]):
     ) -> None:
         super().__init__()
         self.initial_path = Path(path).expanduser() if path else None
+        self.force_target: str | None = None
         self.db = Database(db_path)
         self.config = config or self._config_from_db()
         self.check_connection = check_connection
@@ -315,9 +327,9 @@ class TuiDutorApp(App[None]):
         self.recent_paths: list[Path] = []
         self.tag_counts: list[tuple[str, int]] = []
         self.tag_filter: str | None = None
-        self.batch_worker: Worker[None] | None = None
+        self.batch_worker: Worker[Any] | None = None
+        self.translate_worker: Worker[Any] | None = None
         self._search_timer: Timer | None = None
-        self._loading = False
 
     def _config_from_db(self) -> TranslateConfig:
         try:
@@ -379,12 +391,12 @@ class TuiDutorApp(App[None]):
                         yield Static("", id="entry-meta")
                         with Horizontal(id="editor-actions"):
                             yield Button(
-                                "Traduzir (Ctrl+T)",
+                                "Traduzir",
                                 id="btn-translate",
                                 variant="primary",
                             )
                             yield Button(
-                                "Salvar (Ctrl+S)",
+                                "Salvar",
                                 id="btn-save",
                                 variant="success",
                             )
@@ -413,13 +425,7 @@ class TuiDutorApp(App[None]):
         yield Footer()
 
     async def on_mount(self) -> None:
-        table = self.query_one("#entries", DataTable)
-        table.add_column("#", key="index", width=5)
-        table.add_column("Estado", key="state", width=13)
-        table.add_column("Fonte", key="source", width=42)
-        table.add_column("Tradução", key="target", width=42)
-        table.add_column("Tags", key="tags", width=18)
-        table.add_column("Nota", key="note", width=22)
+        self._configure_columns()
 
         self.query_one("#progress", ProgressBar).display = False
         self.query_one("#editor", Vertical).display = False
@@ -429,17 +435,28 @@ class TuiDutorApp(App[None]):
             "ou passe o arquivo como argumento: tuidutor caminho/arquivo.po"
         )
         self.query_one("#empty-hint", Static).display = True
-        self._set_status(
-            "Ctrl+O abrir · Ctrl+S salvar · Ctrl+T traduzir · ? ajuda"
-        )
+        self._set_status("Ctrl+O abrir · Ctrl+S salvar · Ctrl+T traduzir · ? ajuda")
 
         await self._refresh_recent()
         self._refresh_stats()
         self._update_title()
+        self._update_editor_actions()
         if self.initial_path is not None:
             self.call_after_refresh(self.open_file, self.initial_path)
         if self.check_connection:
             self._check_libretranslate()
+
+    def _configure_columns(self) -> None:
+        """Distribui as colunas conforme a largura disponível do terminal."""
+        available = max(60, self.size.width - 34)
+        fixed = 4 + 8 + 16 + 10  # colunas fixas + padding das 5 colunas
+        source_width = max(18, (available - fixed) // 2)
+        table = self.query_one("#entries", DataTable)
+        table.add_column("#", key="index", width=4)
+        table.add_column("Estado", key="state", width=8)
+        table.add_column("Fonte", key="source", width=source_width)
+        table.add_column("Tradução", key="target", width=source_width)
+        table.add_column("Tags / aval.", key="tags", width=16)
 
     def on_unmount(self) -> None:
         self.db.close()
@@ -458,19 +475,25 @@ class TuiDutorApp(App[None]):
         self._commit_editor()
         target = Path(path).expanduser()
         if self.doc is not None and self.doc.dirty:
-            message = (
-                f"Descartar as alterações não salvas de {self.doc.path.name}?"
-            )
+            message = f"Descartar as alterações não salvas de {self.doc.path.name}?"
             self.push_screen(
                 ConfirmScreen(message),
-                lambda confirmed: (
-                    self.call_later(self._open_path, target) if confirmed else None
-                ),
+                partial(self._after_open_confirm, target),
             )
             return
         await self._open_path(target)
 
     async def _open_path(self, path: Path) -> None:
+        if path.is_dir():
+            candidates = sorted(path.glob("*.po")) + sorted(path.glob("*.pot"))
+            if len(candidates) != 1:
+                self.notify(
+                    f"{len(candidates)} arquivo(s) .po/.pot em {path}; "
+                    "informe o caminho completo.",
+                    severity="warning",
+                )
+                return
+            path = candidates[0]
         try:
             doc = PoDocument.load(path)
         except (OSError, ValueError) as exc:
@@ -482,7 +505,7 @@ class TuiDutorApp(App[None]):
         self.meta = self.db.all_meta(doc.path)
         remembered = self.db.remembered_language(doc.path)
         detected = guess_target_language(doc.po, doc.path)
-        language = remembered or detected or self.config.target
+        language = self.force_target or remembered or detected or self.config.target
         self.config = self.config.with_target(language)
         self.db.set_setting("target_lang", language)
         self.db.record_file(doc.path, language)
@@ -512,12 +535,18 @@ class TuiDutorApp(App[None]):
         if self.doc.dirty:
             self.push_screen(
                 ConfirmScreen("Descartar as alterações e recarregar o arquivo?"),
-                lambda confirmed: (
-                    self.call_later(self._reload) if confirmed else None
-                ),
+                self._after_reload_confirm,
             )
             return
         self.call_later(self._reload)
+
+    def _after_open_confirm(self, target: Path, confirmed: bool | None) -> None:
+        if confirmed:
+            self.call_later(self._open_path, target)
+
+    def _after_reload_confirm(self, confirmed: bool | None) -> None:
+        if confirmed:
+            self.call_later(self._reload)
 
     async def _reload(self) -> None:
         if self.doc is not None:
@@ -614,22 +643,20 @@ class TuiDutorApp(App[None]):
             overflow="ellipsis",
         )
 
-    def _tags_cell(self, meta: EntryMeta) -> Text:
-        if not meta.tags:
+    def _meta_cell(self, meta: EntryMeta) -> Text:
+        text = Text()
+        if meta.rating:
+            text.append("★" * meta.rating, style="yellow")
+        if meta.tags:
+            if meta.rating:
+                text.append(" ")
+            text.append(one_line(", ".join(meta.tags), 60))
+        if not meta.tags and not meta.rating and meta.note:
+            text.append(one_line(meta.note, 60), style="dim")
+        if not text:
             return Text("—", style="dim")
-        return Text(
-            one_line(", ".join(meta.tags), 80),
-            no_wrap=True,
-            overflow="ellipsis",
-        )
-
-    def _note_cell(self, meta: EntryMeta) -> Text:
-        rating = "★" * meta.rating if meta.rating else "—"
-        note = one_line(meta.note, 60)
-        text = Text(rating, style="yellow")
-        if note:
-            text.append(" ")
-            text.append(note, style="dim")
+        text.no_wrap = True
+        text.overflow = "ellipsis"
         return text
 
     def _cells(self, index: int, meta: EntryMeta) -> Sequence[Text | str]:
@@ -644,8 +671,7 @@ class TuiDutorApp(App[None]):
                 overflow="ellipsis",
             ),
             self._target_cell(entry),
-            self._tags_cell(meta),
-            self._note_cell(meta),
+            self._meta_cell(meta),
         )
 
     def _refresh_table(self, *, keep_key: str | None = None) -> None:
@@ -669,14 +695,10 @@ class TuiDutorApp(App[None]):
             return
         self._set_empty(None)
         target = (
-            selected
-            if selected in self.row_indices
-            else self.doc.row_key(visible[0])
+            selected if selected in self.row_indices else self.doc.row_key(visible[0])
         )
-        try:
+        with suppress(Exception):  # pragma: no cover - tabela vazia
             table.move_cursor(row=table.get_row_index(target))
-        except Exception:  # pragma: no cover - proteção contra tabela vazia
-            pass
         self.call_later(self._ensure_selection, target)
         self._update_editor_actions()
 
@@ -752,8 +774,8 @@ class TuiDutorApp(App[None]):
         assert self.doc is not None
         container = self.query_one("#translation-forms", VerticalScroll)
         await container.remove_children()
-        nplurals = self.doc.plural_count if entry.msgid_plural else 1
         values = translation_values(entry, self.doc.plural_count)
+        nplurals = len(values) if entry.msgid_plural else 1
         widgets: list[Widget] = []
         for position in range(max(1, nplurals)):
             label = (
@@ -787,20 +809,16 @@ class TuiDutorApp(App[None]):
         self.current_key = row_key
         entry = self.doc.entry_at(index)
         meta = self.meta.get(row_key, EntryMeta())
-        self._loading = True
-        try:
-            await self._render_forms(entry, focus=focus)
-            self.query_one("#source-info", Static).update(
-                self._source_renderable(index, entry)
-            )
-            self.query_one("#entry-meta", Static).update(
-                self._entry_meta_renderable(index, meta)
-            )
-            self.query_one("#tags-input", Input).value = ", ".join(meta.tags)
-            self.query_one("#rating", Select).value = str(meta.rating)
-            self.query_one("#note-input", Input).value = meta.note
-        finally:
-            self._loading = False
+        await self._render_forms(entry, focus=focus)
+        self.query_one("#source-info", Static).update(
+            self._source_renderable(index, entry)
+        )
+        self.query_one("#entry-meta", Static).update(
+            self._entry_meta_renderable(index, meta)
+        )
+        self.query_one("#tags-input", Input).value = ", ".join(meta.tags)
+        self.query_one("#rating", Select).value = str(meta.rating)
+        self.query_one("#note-input", Input).value = meta.note
         self.query_one("#editor", Vertical).display = True
         self._update_editor_actions()
 
@@ -820,9 +838,7 @@ class TuiDutorApp(App[None]):
         self._refresh_stats()
         self._update_title()
         self._update_editor_actions()
-        self._set_status(
-            "Edição aplicada em memória — Ctrl+S grava o arquivo .po."
-        )
+        self._set_status("Edição aplicada em memória — Ctrl+S grava o arquivo .po.")
         return True
 
     def _update_row(self, index: int) -> None:
@@ -835,9 +851,10 @@ class TuiDutorApp(App[None]):
         meta = self.meta.get(key, EntryMeta())
         try:
             table.update_cell(key, "state", self._state_cell(self.doc.entry_at(index)))
-            table.update_cell(key, "target", self._target_cell(self.doc.entry_at(index)))
-            table.update_cell(key, "tags", self._tags_cell(meta))
-            table.update_cell(key, "note", self._note_cell(meta))
+            table.update_cell(
+                key, "target", self._target_cell(self.doc.entry_at(index))
+            )
+            table.update_cell(key, "tags", self._meta_cell(meta))
         except Exception:  # pragma: no cover - linha pode ter saído do filtro
             pass
 
@@ -904,8 +921,7 @@ class TuiDutorApp(App[None]):
         self._entry_meta_updated(index)
         self._refresh_stats()
         self._set_status(
-            f"Metadados salvos: {len(meta.tags)} tag(s), "
-            f"avaliação {meta.rating}/5."
+            f"Metadados salvos: {len(meta.tags)} tag(s), avaliação {meta.rating}/5."
         )
 
     def _entry_meta_updated(self, index: int) -> None:
@@ -934,6 +950,7 @@ class TuiDutorApp(App[None]):
             self._refresh_stats()
             self._update_title()
             self._entry_meta_updated(index)
+            self._refresh_table(keep_key=self.current_key)
             self._set_status(
                 "Marcada como fuzzy." if enabled else "Marca fuzzy removida."
             )
@@ -945,8 +962,17 @@ class TuiDutorApp(App[None]):
         if self.doc is None or self.current_key is None:
             self.notify("Selecione uma entrada primeiro.", severity="warning")
             return
+        if self._translation_running():
+            self.notify(
+                "Já existe uma tradução em andamento (Esc para cancelar).",
+                severity="warning",
+            )
+            return
         self._commit_editor()
-        self._translate_entry(self.current_key)
+        assert self.current_key is not None
+        self.translate_worker = cast(
+            Worker[Any], self._translate_entry(self.current_key)
+        )
 
     @work(exclusive=True, group="translate", exit_on_error=False)
     async def _translate_entry(self, row_key: str) -> None:
@@ -955,8 +981,9 @@ class TuiDutorApp(App[None]):
         index = self.doc.index_for_row_key(row_key)
         if index is None:
             return
-        entry = self.doc.entry_at(index)
-        texts = source_texts(entry, self.doc.plural_count)
+        doc = self.doc
+        entry = doc.entry_at(index)
+        texts = source_texts(entry, doc.plural_count)
         self._set_status("Traduzindo com LibreTranslate…")
         try:
             async with LibreTranslateClient(self.config) as client:
@@ -965,19 +992,20 @@ class TuiDutorApp(App[None]):
             self.notify(str(exc), severity="error", timeout=8)
             self._set_status(str(exc), error=True)
             return
-        if self.doc is None:
+        if self.doc is not doc:
             return
-        index = self.doc.index_for_row_key(row_key)
+        index = doc.index_for_row_key(row_key)
         if index is None:
             return
-        if self.doc.set_translations(index, values):
+        if doc.set_translations(index, values):
             if self.db.get_bool("fuzzy_after_mt", True):
-                self.doc.set_fuzzy(index, True)
+                doc.set_fuzzy(index, True)
             self._update_row(index)
             self._refresh_stats()
             self._update_title()
             if row_key == self.current_key:
                 await self._load_entry(row_key)
+            self._refresh_table(keep_key=self.current_key)
             self._set_status("Tradução automática aplicada (marcada como fuzzy).")
             self.notify("Tradução aplicada.", timeout=3)
         else:
@@ -987,15 +1015,19 @@ class TuiDutorApp(App[None]):
         if self.doc is None:
             self.notify("Abra um arquivo .po primeiro.", severity="warning")
             return
+        if self._translation_running():
+            self.notify(
+                "Já existe uma tradução em andamento (Esc para cancelar).",
+                severity="warning",
+            )
+            return
         self._commit_editor()
         visible = self._visible_indices()
         assert self.doc is not None
         candidates = [
             index
             for index in visible
-            if not is_translated(
-                self.doc.entry_at(index), self.doc.plural_count
-            )
+            if not is_translated(self.doc.entry_at(index), self.doc.plural_count)
         ]
         if not candidates:
             self.notify(
@@ -1003,12 +1035,13 @@ class TuiDutorApp(App[None]):
                 severity="warning",
             )
             return
-        self.batch_worker = self._translate_pending(candidates)
+        self.batch_worker = cast(Worker[Any], self._translate_pending(candidates))
 
     @work(exclusive=True, group="translate", exit_on_error=False)
     async def _translate_pending(self, indices: list[int]) -> None:
         if self.doc is None:
             return
+        doc = self.doc
         progress = self.query_one("#progress", ProgressBar)
         progress.display = True
         progress.update(total=len(indices), progress=0)
@@ -1019,22 +1052,22 @@ class TuiDutorApp(App[None]):
         try:
             async with LibreTranslateClient(self.config) as client:
                 for position, index in enumerate(indices, start=1):
-                    if self.doc is None:
+                    if self.doc is not doc:
                         break
-                    if index >= len(self.doc.entries):
+                    if index >= len(doc.entries):
                         continue
-                    entry = self.doc.entry_at(index)
+                    entry = doc.entry_at(index)
                     try:
                         values = await self._translate_texts(
-                            client, source_texts(entry, self.doc.plural_count)
+                            client, source_texts(entry, doc.plural_count)
                         )
                     except TranslateError as exc:
                         failures += 1
                         self.notify(str(exc), severity="error", timeout=8)
                         break
-                    if self.doc.set_translations(index, values):
+                    if doc.set_translations(index, values):
                         if self.db.get_bool("fuzzy_after_mt", True):
-                            self.doc.set_fuzzy(index, True)
+                            doc.set_fuzzy(index, True)
                         done += 1
                         self._update_row(index)
                     progress.update(progress=position)
@@ -1046,9 +1079,13 @@ class TuiDutorApp(App[None]):
         finally:
             progress.display = False
             self._set_editor_enabled(True)
-            self._refresh_stats()
-            self._update_title()
-            self._refresh_table(keep_key=self.current_key)
+            if self.doc is doc:
+                current = self.current_key
+                self._refresh_stats()
+                self._update_title()
+                self._refresh_table(keep_key=current)
+                if current is not None and doc.index_for_row_key(current) is not None:
+                    await self._load_entry(current)
         self._set_status(
             f"Lote concluído: {done} entrada(s) traduzida(s)"
             + (f", {failures} falha(s)." if failures else ".")
@@ -1098,10 +1135,20 @@ class TuiDutorApp(App[None]):
         self.query_one("#btn-translate", Button).disabled = not enabled
         self.query_one("#btn-translate-all", Button).disabled = not enabled
 
+    def _translation_running(self) -> bool:
+        return any(
+            worker is not None and worker.is_running
+            for worker in (self.batch_worker, self.translate_worker)
+        )
+
     def action_cancel_worker(self) -> None:
-        if self.batch_worker is not None and self.batch_worker.is_running:
-            self.batch_worker.cancel()
-            self._set_status("Cancelando tradução em lote…")
+        cancelled = False
+        for worker in (self.batch_worker, self.translate_worker):
+            if worker is not None and worker.is_running:
+                worker.cancel()
+                cancelled = True
+        if cancelled:
+            self._set_status("Cancelando tradução…")
 
     def _check_libretranslate(self) -> None:
         self._check_lt()
@@ -1145,7 +1192,7 @@ class TuiDutorApp(App[None]):
     def action_help(self) -> None:
         self.push_screen(HelpScreen())
 
-    def action_quit(self) -> None:
+    async def action_quit(self) -> None:
         self._commit_editor()
         if self.doc is not None and self.doc.dirty:
             self.push_screen(QuitScreen(), self._handle_quit_result)
@@ -1195,7 +1242,7 @@ class TuiDutorApp(App[None]):
     @on(DataTable.RowHighlighted, "#entries")
     async def _row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         row_key = event.row_key.value
-        if row_key == self.current_key:
+        if row_key is None or row_key == self.current_key:
             return
         self._commit_editor()
         await self._load_entry(row_key)
@@ -1203,6 +1250,8 @@ class TuiDutorApp(App[None]):
     @on(DataTable.RowSelected, "#entries")
     async def _row_selected(self, event: DataTable.RowSelected) -> None:
         row_key = event.row_key.value
+        if row_key is None:
+            return
         if row_key != self.current_key:
             self._commit_editor()
             await self._load_entry(row_key)
@@ -1280,19 +1329,7 @@ class TuiDutorApp(App[None]):
         if not raw:
             self.notify("Informe o caminho de um arquivo .po.", severity="warning")
             return
-        path = Path(raw).expanduser()
-        if path.is_dir():
-            candidates = sorted(path.glob("*.po")) + sorted(path.glob("*.pot"))
-            if len(candidates) == 1:
-                path = candidates[0]
-            else:
-                self.notify(
-                    f"{len(candidates)} arquivo(s) .po/.pot no diretório; "
-                    "informe o caminho completo.",
-                    severity="warning",
-                )
-                return
-        await self.open_file(path)
+        await self.open_file(Path(raw).expanduser())
 
     def _clear_filters(self) -> None:
         self.tag_filter = None

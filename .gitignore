@@ -4,7 +4,16 @@ __pycache__/
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
+.venv/
 
-# Virtual environments
-.venv
+# Ferramentas
+.pytest_cache/
+.ruff_cache/
+.ty_cache/
+
+# Dados locais / backups
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.po.*.bak

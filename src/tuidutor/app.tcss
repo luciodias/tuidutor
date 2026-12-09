@@ -19,7 +19,7 @@ Footer {
 /* Barra lateral                                                       */
 /* ------------------------------------------------------------------ */
 #sidebar {
-    width: 36;
+    width: 32;
     padding: 0 1;
     background: $panel;
     border-right: solid $primary 35%;
@@ -258,6 +258,7 @@ ModalScreen {
     width: 68;
     height: auto;
     max-width: 92%;
+    max-height: 92%;
     padding: 1 2;
     background: $surface;
     border: thick $primary;
@@ -265,10 +266,17 @@ ModalScreen {
 
 .dialog-settings {
     width: 76;
+    height: 88%;
 }
 
 .dialog-help {
     width: 82;
+    height: 88%;
+}
+
+#settings-body,
+#help-body {
+    height: 1fr;
 }
 
 .dialog-title {

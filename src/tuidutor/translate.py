@@ -131,9 +131,7 @@ class LibreTranslateClient:
     ) -> str:
         if not text.strip():
             return ""
-        results = await self._request(
-            text, source=source, target=target, html=html
-        )
+        results = await self._request(text, source=source, target=target, html=html)
         return results[0] if results else ""
 
     async def translate_many(
@@ -151,8 +149,11 @@ class LibreTranslateClient:
         for start in range(0, len(texts), MAX_BATCH):
             chunk = texts[start : start + MAX_BATCH]
             if len(chunk) == 1:
-                output.append(await self.translate(chunk[0], source=source,
-                                                   target=target, html=html))
+                output.append(
+                    await self.translate(
+                        chunk[0], source=source, target=target, html=html
+                    )
+                )
                 continue
             output.extend(
                 await self._request(chunk, source=source, target=target, html=html)

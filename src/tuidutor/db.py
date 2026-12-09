@@ -65,15 +65,12 @@ CREATE INDEX IF NOT EXISTS idx_entry_meta_file
 def default_db_path() -> Path:
     """Caminho padrão seguindo XDG em Linux/Termux e similares."""
     base = os.environ.get("XDG_DATA_HOME")
-    if base:
-        root = Path(base)
-    else:
-        root = Path.home() / ".local" / "share"
+    root = Path(base) if base else Path.home() / ".local" / "share"
     return root / APP_DIR_NAME / "tuidutor.sqlite3"
 
 
 def utc_now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 @dataclass(slots=True)
@@ -90,6 +87,8 @@ class EntryMeta:
             tags = json.loads(row["tags"])
         except (TypeError, ValueError):
             tags = []
+        if not isinstance(tags, list):
+            tags = []
         return cls(
             tags=[str(tag) for tag in tags if str(tag).strip()],
             rating=max(0, min(5, int(row["rating"]))),
@@ -99,10 +98,7 @@ class EntryMeta:
 
 def normalize_tags(raw: str | Iterable[str]) -> list[str]:
     """Divide por vírgula, normaliza e remove duplicatas mantendo a ordem."""
-    if isinstance(raw, str):
-        pieces = raw.replace(";", ",").split(",")
-    else:
-        pieces = list(raw)
+    pieces = raw.replace(";", ",").split(",") if isinstance(raw, str) else list(raw)
     seen: set[str] = set()
     tags: list[str] = []
     for piece in pieces:
@@ -261,7 +257,8 @@ class Database:
                 tags = json.loads(row["tags"])
             except (TypeError, ValueError):
                 continue
-            counter.update(str(tag) for tag in tags)
+            if isinstance(tags, list):
+                counter.update(str(tag) for tag in tags)
         return sorted(counter.items(), key=lambda item: (-item[1], item[0].casefold()))
 
     # ------------------------------------------------------------------

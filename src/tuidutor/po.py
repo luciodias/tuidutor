@@ -11,6 +11,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -73,7 +74,7 @@ def source_texts(entry: polib.POEntry, nplurals: int = 2) -> list[str]:
     """Textos de origem por forma plural (a primeira é sempre o msgid)."""
     if not entry.msgid_plural:
         return [entry.msgid]
-    forms = max(2, nplurals, len(entry.msgstr_plural))
+    forms = max(1, nplurals, len(entry.msgstr_plural))
     return [entry.msgid, *([entry.msgid_plural] * (forms - 1))]
 
 
@@ -81,8 +82,14 @@ def translation_values(entry: polib.POEntry, nplurals: int = 2) -> list[str]:
     """Traduções por forma plural, preenchendo formas ausentes com ``""``."""
     if not entry.msgid_plural:
         return [entry.msgstr]
-    forms = max(2, nplurals, len(entry.msgstr_plural))
-    return [entry.msgstr_plural.get(str(index), "") for index in range(forms)]
+    forms = max(1, nplurals, len(entry.msgstr_plural))
+    values: list[str] = []
+    for index in range(forms):
+        value = entry.msgstr_plural.get(index)
+        if value is None:
+            value = entry.msgstr_plural.get(str(index), "")
+        values.append(value)
+    return values
 
 
 def is_translated(entry: polib.POEntry, nplurals: int = 2) -> bool:
@@ -163,7 +170,7 @@ class PoDocument:
         if entry.msgid_plural:
             entry.msgstr = ""
             entry.msgstr_plural = {
-                str(position): value for position, value in enumerate(values)
+                position: value for position, value in enumerate(values)
             }
         else:
             entry.msgstr = values[0] if values else ""
@@ -217,10 +224,13 @@ class PoDocument:
             shutil.copy2(self.path, candidate)
             backup_path = candidate
 
+        mode = self.path.stat().st_mode if self.path.exists() else None
         temporary = self.path.with_name(f".{self.path.name}.tmp")
         try:
             self.po.save(str(temporary))
             os.replace(temporary, self.path)
+            if mode is not None:
+                os.chmod(self.path, stat.S_IMODE(mode))
         finally:
             temporary.unlink(missing_ok=True)
         self.dirty = False

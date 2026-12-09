@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from textual.widgets import DataTable, Input, Select, TextArea
+
+from tuidutor.app import TuiDutorApp
+from tuidutor.po import PoDocument
+
+
+async def test_app_loads_edits_tags_and_saves(po_path: Path, tmp_path: Path) -> None:
+    db_path = tmp_path / "meta.sqlite3"
+    app = TuiDutorApp(path=po_path, db_path=db_path, check_connection=False)
+    async with app.run_test(size=(150, 50)) as pilot:
+        await pilot.pause()
+        await pilot.pause()
+
+        assert app.doc is not None
+        table = app.query_one("#entries", DataTable)
+        assert table.row_count == 5
+        assert app.current_key is not None
+
+        table.move_cursor(row=1)
+        await pilot.pause()
+        assert app.doc is not None
+        assert app.current_key == app.doc.row_key(1)
+
+        area = app.query_one(TextArea)
+        area.text = "Adeus"
+        assert app._commit_editor()
+        assert app.doc.entries[1].msgstr == "Adeus"
+        assert app.doc.dirty
+
+        app.query_one("#tags-input", Input).value = "revisar, ui, revisar"
+        app.query_one("#rating", Select).value = "4"
+        app.query_one("#note-input", Input).value = "tom informal"
+        app.apply_meta()
+
+        assert app.current_key is not None
+        meta = app.db.get_meta(po_path, app.current_key)
+        assert meta.tags == ["revisar", "ui"]
+        assert meta.rating == 4
+        assert meta.note == "tom informal"
+        assert app.tag_counts[0][0] in {"revisar", "ui"}
+
+        assert app.save_file()
+        assert not app.doc.dirty
+
+    reloaded = PoDocument.load(po_path)
+    assert reloaded.entries[1].msgstr == "Adeus"
+    assert reloaded.entries[1].msgstr != ""
+
+
+async def test_app_search_filter_and_fuzzy(po_path: Path, tmp_path: Path) -> None:
+    app = TuiDutorApp(
+        path=po_path,
+        db_path=tmp_path / "meta.sqlite3",
+        check_connection=False,
+    )
+    async with app.run_test(size=(150, 50)) as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        table = app.query_one("#entries", DataTable)
+        assert app.doc is not None
+
+        app.query_one("#search", Input).value = "Save"
+        app._apply_search()
+        assert table.row_count == 1
+
+        app.query_one("#search", Input).value = ""
+        app._apply_search()
+        assert table.row_count == 5
+
+        table.move_cursor(row=3)
+        for _ in range(10):
+            await pilot.pause()
+            if app.current_key == app.doc.row_key(3):
+                break
+        assert app.current_key == app.doc.row_key(3)
+        app.action_toggle_fuzzy()
+        assert app.doc is not None
+        assert "fuzzy" not in app.doc.entries[3].flags
+        app.action_toggle_fuzzy()
+        assert "fuzzy" in app.doc.entries[3].flags
+
+
+async def test_app_translates_with_mock_libretranslate(
+    po_path: Path, tmp_path: Path, monkeypatch
+) -> None:
+    import httpx
+
+    import tuidutor.app as app_module
+    from tuidutor.translate import LibreTranslateClient, TranslateConfig
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        value = payload["q"]
+        if isinstance(value, list):
+            return httpx.Response(
+                200, json={"translatedText": [f"PT:{item}" for item in value]}
+            )
+        return httpx.Response(200, json={"translatedText": f"PT:{value}"})
+
+    def factory(config: TranslateConfig) -> LibreTranslateClient:
+        return LibreTranslateClient(config, transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(app_module, "LibreTranslateClient", factory)
+    app = TuiDutorApp(
+        path=po_path,
+        db_path=tmp_path / "meta.sqlite3",
+        check_connection=False,
+    )
+    async with app.run_test(size=(150, 50)) as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        assert app.doc is not None
+        table = app.query_one("#entries", DataTable)
+        table.move_cursor(row=1)
+        await pilot.pause()
+
+        app.action_translate_current()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        assert app.doc.entries[1].msgstr == "PT:Bye"
+        assert "fuzzy" in app.doc.entries[1].flags
+        assert app.db.get_cached_translation("Bye", "auto", "pt") == "PT:Bye"
+
+        app.action_translate_pending()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        assert app.doc.entries[4].msgstr == "PT:Save"
+        assert app.doc.stats().untranslated == 0
+
+
+async def test_open_via_path_input(po_path: Path, tmp_path: Path) -> None:
+    app = TuiDutorApp(
+        db_path=tmp_path / "meta.sqlite3",
+        check_connection=False,
+    )
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        path_input = app.query_one("#path-input", Input)
+        path_input.value = str(po_path)
+        path_input.focus()
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.pause()
+        assert app.doc is not None
+        assert app.query_one("#entries", DataTable).row_count == 5
+        assert str(app.doc.path) == str(po_path)
