@@ -281,3 +281,29 @@ async def test_aswd_flow_and_typing_in_editor(po_path: Path, tmp_path: Path) -> 
         await pilot.pause()
         await pilot.pause()
         assert "fuzzy" not in app.doc.entries[3].flags
+
+
+async def test_termux_vertical_layout(po_path: Path, tmp_path: Path) -> None:
+    app = TuiDutorApp(
+        path=po_path,
+        db_path=tmp_path / "meta.sqlite3",
+        check_connection=False,
+        layout_mode="termux",
+    )
+    async with app.run_test(size=(50, 80)) as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        assert app.doc is not None
+        body = app.query_one("#body")
+        assert body.has_class("termux")
+        sidebar = app.query_one("#sidebar")
+        assert sidebar.size.width > sidebar.size.height
+        table = app.query_one("#entries", DataTable)
+        assert len(table.columns) == 4
+        assert table.row_count == 5
+        assert app.query_one("#editor").display
+        assert app.current_key is not None
+
+        app.query_one(TextArea).text = "Olá!"
+        assert app._commit_editor()
+        assert app.doc.entries[0].msgstr == "Olá!"

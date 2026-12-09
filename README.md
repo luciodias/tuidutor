@@ -34,6 +34,8 @@ e metadados (tags, nota e avaliação de 0 a 5) guardados em SQLite.
   cursor no editor para revisão manual.
 - Sequência de teclas **a/s/w/d** para retornar, aprovar, editar e avançar,
   além de `Ctrl+Enter` para aplicar e pular ao próximo pendente.
+- Layout **termux** vertical e compacto para celulares, selecionável por
+  `--layout termux` ou `--termux`.
 - Tags livres, nota de revisão e avaliação de 0 a 5 estrelas persistidas
   imediatamente no SQLite.
 - Filtros por texto, estado e tag; estatísticas de progresso em tempo real.
@@ -111,6 +113,26 @@ Para revisar rápido, use `d` para saltar direto ao próximo item vazio ou
 `fuzzy`, `w` para editar a tradução, `s` para aprovar (removendo `fuzzy`) e
 `a` para voltar ao pendente anterior. `Ctrl+Enter` aplica a tradução/tags e
 avança automaticamente.
+
+### Layout para Termux (vertical)
+
+Em celulares e terminais estreitos/altos, use o layout vertical compacto:
+
+```bash
+tuidutor messages.po --layout termux
+# ou, como atalho:
+tuidutor messages.po --termux
+# ou ainda, o comando dedicado:
+tuidutor-termux messages.po
+```
+
+Nesse modo os filtros ficam no topo em uma faixa compacta, a tabela ocupa a
+largura toda e o editor fica logo abaixo. A coluna de tags/avaliação é
+omitida da tabela para caber na largura do celular.
+
+O padrão é `--layout auto`, que escolhe o modo vertical quando detecta o
+Termux (`TERMUX_VERSION`) ou um terminal em retrato. Para forçar o layout de
+desktop, use `--layout horizontal`.
 
 ### Tags e avaliação
 

@@ -274,6 +274,13 @@ Use d para pular ao próximo item vazio/fuzzy e w para editar.
 A edição fica em memória até Ctrl+S gravar. Tags, nota e avaliação
 são persistidas no SQLite imediatamente ao clicar em Aplicar.
 Traduções automáticas ficam em cache no SQLite e entram como fuzzy.
+
+[bold]Layout[/]
+Em Termux/celular, use o modo vertical compacto:
+  tuidutor --termux arquivo.po
+  tuidutor --layout termux arquivo.po
+  tuidutor-termux arquivo.po
+O --layout auto detecta Termux e terminais em retrato.
 """
 
     def compose(self) -> ComposeResult:
@@ -339,10 +346,14 @@ class TuiDutorApp(App[None]):
         db_path: str | Path | None = None,
         config: TranslateConfig | None = None,
         check_connection: bool = True,
+        layout_mode: str = "horizontal",
     ) -> None:
         super().__init__()
+        if layout_mode not in {"horizontal", "termux"}:
+            raise ValueError(f"layout inválido: {layout_mode!r}")
         self.initial_path = Path(path).expanduser() if path else None
         self.force_target: str | None = None
+        self.layout_mode = layout_mode
         self.db = Database(db_path)
         self.config = config or self._config_from_db()
         self.check_connection = check_connection
@@ -400,16 +411,17 @@ class TuiDutorApp(App[None]):
                     yield Label("Tags", classes="section grow")
                     yield Button("limpar", id="btn-clear-filter", classes="link")
                 yield ListView(id="tags")
-                yield Button(
-                    "Traduzir pendentes (Ctrl+B)",
-                    id="btn-translate-all",
-                    classes="wide",
-                )
-                yield Button(
-                    "Próximo não OK (d)",
-                    id="btn-next-pending",
-                    classes="wide",
-                )
+                with Vertical(id="quick-actions"):
+                    yield Button(
+                        "Traduzir pendentes",
+                        id="btn-translate-all",
+                        classes="wide",
+                    )
+                    yield Button(
+                        "Próximo não OK (d)",
+                        id="btn-next-pending",
+                        classes="wide",
+                    )
                 yield ProgressBar(total=100, show_eta=False, id="progress")
                 yield Static("LibreTranslate: verificando…", id="lt-status")
                 with Horizontal(id="side-buttons"):
@@ -458,18 +470,37 @@ class TuiDutorApp(App[None]):
                         yield Button("Aplicar", id="btn-apply", variant="primary")
                     yield Input(placeholder="nota de revisão…", id="note-input")
         yield Static("Pronto", id="status")
-        yield Footer()
+        yield Footer(
+            compact=self.layout_mode == "termux",
+            show_command_palette=self.layout_mode != "termux",
+        )
 
     async def on_mount(self) -> None:
+        body = self.query_one("#body")
+        if self.layout_mode == "termux":
+            body.add_class("termux")
+            self.query_one("#btn-translate-all", Button).label = "Traduzir pendentes"
+        else:
+            self.query_one(
+                "#btn-translate-all", Button
+            ).label = "Traduzir pendentes (Ctrl+B)"
         self._configure_columns()
 
         self.query_one("#progress", ProgressBar).display = False
         self.query_one("#editor", Vertical).display = False
-        self.query_one("#empty-hint", Static).update(
-            "Abra um arquivo .po para começar.\n"
-            "Use o campo de caminho à esquerda (Ctrl+O) e pressione Enter,\n"
-            "ou passe o arquivo como argumento: tuidutor caminho/arquivo.po"
-        )
+        if self.layout_mode == "termux":
+            hint = (
+                "Abra um arquivo .po para começar.\n"
+                "Use o campo de caminho no topo (Ctrl+O) e pressione Enter,\n"
+                "ou rode: tuidutor-termux caminho/arquivo.po"
+            )
+        else:
+            hint = (
+                "Abra um arquivo .po para começar.\n"
+                "Use o campo de caminho à esquerda (Ctrl+O) e pressione Enter,\n"
+                "ou passe o arquivo como argumento: tuidutor caminho/arquivo.po"
+            )
+        self.query_one("#empty-hint", Static).update(hint)
         self.query_one("#empty-hint", Static).display = True
         self._set_status(
             "a retorna · s aprova · w edita · d próximo · Ctrl+S salva · ? ajuda"
@@ -485,11 +516,21 @@ class TuiDutorApp(App[None]):
             self._check_libretranslate()
 
     def _configure_columns(self) -> None:
-        """Distribui as colunas conforme a largura disponível do terminal."""
+        """Distribui as colunas conforme o layout e a largura do terminal."""
+        table = self.query_one("#entries", DataTable)
+        if self.layout_mode == "termux":
+            # Retrato: 4 colunas, sem a coluna de metadados.
+            available = max(24, self.size.width - 2)
+            fixed = 2 + 7 + 8  # índices/estado + padding das 4 colunas
+            source_width = max(5, (available - fixed) // 2)
+            table.add_column("#", key="index", width=2)
+            table.add_column("Estado", key="state", width=7)
+            table.add_column("Fonte", key="source", width=source_width)
+            table.add_column("Tradução", key="target", width=source_width)
+            return
         available = max(60, self.size.width - 34)
         fixed = 4 + 8 + 16 + 10  # colunas fixas + padding das 5 colunas
         source_width = max(18, (available - fixed) // 2)
-        table = self.query_one("#entries", DataTable)
         table.add_column("#", key="index", width=4)
         table.add_column("Estado", key="state", width=8)
         table.add_column("Fonte", key="source", width=source_width)
@@ -711,7 +752,7 @@ class TuiDutorApp(App[None]):
     def _cells(self, index: int, meta: EntryMeta) -> Sequence[Text | str]:
         assert self.doc is not None
         entry = self.doc.entry_at(index)
-        return (
+        cells: list[Text | str] = [
             Text(str(index + 1), style="dim", justify="right"),
             self._state_cell(entry),
             Text(
@@ -721,7 +762,10 @@ class TuiDutorApp(App[None]):
             ),
             self._target_cell(entry),
             self._meta_cell(meta),
-        )
+        ]
+        if self.layout_mode == "termux":
+            return cells[:4]
+        return cells
 
     def _refresh_table(self, *, keep_key: str | None = None) -> None:
         if self.doc is None:
@@ -903,7 +947,8 @@ class TuiDutorApp(App[None]):
             table.update_cell(
                 key, "target", self._target_cell(self.doc.entry_at(index))
             )
-            table.update_cell(key, "tags", self._meta_cell(meta))
+            if self.layout_mode != "termux":
+                table.update_cell(key, "tags", self._meta_cell(meta))
         except Exception:  # pragma: no cover - linha pode ter saído do filtro
             pass
 
