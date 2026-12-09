@@ -16,6 +16,7 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+from textual.coordinate import Coordinate
 from textual.screen import ModalScreen
 from textual.timer import Timer
 from textual.widget import Widget
@@ -248,8 +249,12 @@ Ctrl+S        gravar o .po (cria backup)
 Ctrl+T        traduzir a entrada atual com LibreTranslate
 Ctrl+B        traduzir em lote as entradas não traduzidas visíveis
 Ctrl+N/P      próxima / entrada anterior
+Ctrl+J / F8   próximo item não OK (vazio ou fuzzy)
+Ctrl+L / F9   item não OK anterior
 Ctrl+K        buscar
-F2            focar a tradução
+F2            focar a tradução (edição manual)
+F5            traduzir e editar manualmente
+Ctrl+Enter    aplicar tradução/tags e ir ao próximo não OK
 F3            alternar marca fuzzy
 F4            aplicar tags, avaliação e nota
 Ctrl+,        configurações do LibreTranslate
@@ -259,6 +264,8 @@ Q             sair
 
 [bold]Fluxo[/]
 ↑/↓ percorre a tabela; digite a tradução no painel inferior.
+Use F8 para pular ao próximo item vazio/fuzzy e F5 para traduzir
+e já posicionar o cursor para revisão manual.
 A edição fica em memória até Ctrl+S gravar. Tags, nota e avaliação
 são persistidas no SQLite imediatamente ao clicar em Aplicar.
 Traduções automáticas ficam em cache no SQLite e entram como fuzzy.
@@ -295,11 +302,21 @@ class TuiDutorApp(App[None]):
         Binding("ctrl+b", "translate_pending", "Lote"),
         Binding("ctrl+n", "next_entry", "Próxima", show=False),
         Binding("ctrl+p", "previous_entry", "Anterior", show=False),
+        Binding("ctrl+j,f8", "next_pending", "Pendente", priority=True),
+        Binding(
+            "ctrl+l,f9",
+            "previous_pending",
+            "Pendente ↑",
+            show=False,
+            priority=True,
+        ),
         Binding("ctrl+k", "focus_search", "Buscar"),
         Binding("ctrl+r", "reload_file", "Recarregar", show=False),
         Binding("f2", "focus_translation", "Editar", show=False),
         Binding("f3", "toggle_fuzzy", "Fuzzy", show=False),
         Binding("f4", "apply_meta", "Tags/nota", show=False),
+        Binding("f5", "translate_and_edit", "Traduzir+editar", show=False),
+        Binding("ctrl+enter", "apply_and_next", "Aplicar+próximo", show=False),
         Binding("ctrl+comma", "settings", "Config", show=False),
         Binding("question_mark", "help", "Ajuda", show=False),
         Binding("escape", "cancel_worker", "Cancelar", show=False),
@@ -331,6 +348,7 @@ class TuiDutorApp(App[None]):
         self.batch_worker: Worker[Any] | None = None
         self.translate_worker: Worker[Any] | None = None
         self._search_timer: Timer | None = None
+        self._ignore_highlights = False
 
     def _config_from_db(self) -> TranslateConfig:
         try:
@@ -379,6 +397,11 @@ class TuiDutorApp(App[None]):
                     id="btn-translate-all",
                     classes="wide",
                 )
+                yield Button(
+                    "Próximo não OK (F8)",
+                    id="btn-next-pending",
+                    classes="wide",
+                )
                 yield ProgressBar(total=100, show_eta=False, id="progress")
                 yield Static("LibreTranslate: verificando…", id="lt-status")
                 with Horizontal(id="side-buttons"):
@@ -395,6 +418,10 @@ class TuiDutorApp(App[None]):
                                 "Traduzir",
                                 id="btn-translate",
                                 variant="primary",
+                            )
+                            yield Button(
+                                "Traduzir + editar",
+                                id="btn-translate-edit",
                             )
                             yield Button(
                                 "Salvar",
@@ -682,6 +709,7 @@ class TuiDutorApp(App[None]):
             return
         table = self.query_one("#entries", DataTable)
         selected = keep_key if keep_key is not None else self.current_key
+        self._ignore_highlights = True
         table.clear(columns=False)
         self.row_indices = {}
         visible = self._visible_indices()
@@ -690,6 +718,7 @@ class TuiDutorApp(App[None]):
             self.row_indices[key] = index
             table.add_row(*self._cells(index, self.meta.get(key, EntryMeta())), key=key)
         if not visible:
+            self._ignore_highlights = False
             self._set_empty(
                 "Nenhuma entrada corresponde aos filtros atuais.\n"
                 "Ajuste a busca/estado ou clique em “limpar” nas tags."
@@ -724,12 +753,15 @@ class TuiDutorApp(App[None]):
             editor.display = False
 
     async def _ensure_selection(self, key: str) -> None:
-        if self.doc is None:
-            return
-        if key not in self.row_indices:
-            return
-        if self.current_key != key:
-            await self._load_entry(key)
+        try:
+            if self.doc is None:
+                return
+            if key not in self.row_indices:
+                return
+            if self.current_key != key:
+                await self._load_entry(key)
+        finally:
+            self._ignore_highlights = False
 
     def _source_renderable(self, index: int, entry: polib.POEntry) -> Text:
         assert self.doc is not None
@@ -890,8 +922,10 @@ class TuiDutorApp(App[None]):
         has_entry = has_doc and self.current_key is not None
         self.query_one("#btn-save", Button).disabled = not has_doc
         self.query_one("#btn-translate", Button).disabled = not has_entry
+        self.query_one("#btn-translate-edit", Button).disabled = not has_entry
         self.query_one("#btn-apply", Button).disabled = not has_entry
         self.query_one("#btn-translate-all", Button).disabled = not has_doc
+        self.query_one("#btn-next-pending", Button).disabled = not has_doc
 
     # ------------------------------------------------------------------
     # Metadados (tags, nota, avaliação)
@@ -977,8 +1011,25 @@ class TuiDutorApp(App[None]):
             Worker[Any], self._translate_entry(self.current_key)
         )
 
+    def action_translate_and_edit(self) -> None:
+        if self.doc is None or self.current_key is None:
+            self.notify("Selecione uma entrada primeiro.", severity="warning")
+            return
+        if self._translation_running():
+            self.notify(
+                "Já existe uma tradução em andamento (Esc para cancelar).",
+                severity="warning",
+            )
+            return
+        self._commit_editor()
+        assert self.current_key is not None
+        self.translate_worker = cast(
+            Worker[Any],
+            self._translate_entry(self.current_key, focus_after=True),
+        )
+
     @work(exclusive=True, group="translate", exit_on_error=False)
-    async def _translate_entry(self, row_key: str) -> None:
+    async def _translate_entry(self, row_key: str, focus_after: bool = False) -> None:
         if self.doc is None:
             return
         index = self.doc.index_for_row_key(row_key)
@@ -1007,9 +1058,15 @@ class TuiDutorApp(App[None]):
             self._refresh_stats()
             self._update_title()
             if row_key == self.current_key:
-                await self._load_entry(row_key)
+                await self._load_entry(row_key, focus=focus_after)
             self._refresh_table(keep_key=self.current_key)
-            self._set_status("Tradução automática aplicada (marcada como fuzzy).")
+            if focus_after:
+                self.action_focus_translation()
+                self._set_status(
+                    "Tradução aplicada — revise/edite e use Ctrl+S para gravar."
+                )
+            else:
+                self._set_status("Tradução automática aplicada (marcada como fuzzy).")
             self.notify("Tradução aplicada.", timeout=3)
         else:
             self._set_status("A tradução retornou igual ao texto atual.")
@@ -1136,7 +1193,9 @@ class TuiDutorApp(App[None]):
         self.query_one("#rating", Select).disabled = not enabled
         self.query_one("#btn-apply", Button).disabled = not enabled
         self.query_one("#btn-translate", Button).disabled = not enabled
+        self.query_one("#btn-translate-edit", Button).disabled = not enabled
         self.query_one("#btn-translate-all", Button).disabled = not enabled
+        self.query_one("#btn-next-pending", Button).disabled = not enabled
 
     def _translation_running(self) -> bool:
         return any(
@@ -1231,6 +1290,55 @@ class TuiDutorApp(App[None]):
     def action_previous_entry(self) -> None:
         self._move_cursor(-1)
 
+    def action_next_pending(self) -> None:
+        self._move_to_pending(1)
+
+    def action_previous_pending(self) -> None:
+        self._move_to_pending(-1)
+
+    def action_apply_and_next(self) -> None:
+        if self.doc is None or self.current_key is None:
+            self.notify("Selecione uma entrada primeiro.", severity="warning")
+            return
+        self._commit_editor()
+        self.apply_meta()
+        self._refresh_table(keep_key=self.current_key)
+        self._move_to_pending(1)
+
+    def _move_to_pending(self, delta: int) -> None:
+        """Pula para a próxima entrada vazia ou fuzzy na ordem visível."""
+        if self.doc is None:
+            self.notify("Abra um arquivo .po primeiro.", severity="warning")
+            return
+        table = self.query_one("#entries", DataTable)
+        if table.row_count == 0 or not table.display:
+            return
+        self._commit_editor()
+        total = table.row_count
+        start = table.cursor_row
+        for step in range(1, total + 1):
+            row = (start + delta * step) % total
+            key = table.coordinate_to_cell_key(Coordinate(row, 0)).row_key.value
+            index = self.row_indices.get(key) if key is not None else None
+            if index is None:
+                continue
+            state = entry_state(self.doc.entry_at(index), self.doc.plural_count)
+            if state == STATE_TRANSLATED:
+                continue
+            table.move_cursor(row=row)
+            table.focus()
+            label = "vazia" if state == STATE_UNTRANSLATED else "fuzzy"
+            self._set_status(
+                f"Entrada #{index + 1} ({label}) — "
+                "Ctrl+T traduzir · F5 traduzir+editar · F2 editar."
+            )
+            return
+        self.notify(
+            "Nenhuma entrada pendente no filtro atual.",
+            severity="warning",
+        )
+        self._set_status("Todas as entradas visíveis já estão traduzidas.")
+
     def _move_cursor(self, delta: int) -> None:
         table = self.query_one("#entries", DataTable)
         if table.row_count == 0 or not table.display:
@@ -1244,6 +1352,8 @@ class TuiDutorApp(App[None]):
     # ------------------------------------------------------------------
     @on(DataTable.RowHighlighted, "#entries")
     async def _row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        if self._ignore_highlights:
+            return
         row_key = event.row_key.value
         if row_key is None or row_key == self.current_key:
             return
@@ -1252,6 +1362,8 @@ class TuiDutorApp(App[None]):
 
     @on(DataTable.RowSelected, "#entries")
     async def _row_selected(self, event: DataTable.RowSelected) -> None:
+        if self._ignore_highlights:
+            return
         row_key = event.row_key.value
         if row_key is None:
             return
@@ -1271,8 +1383,12 @@ class TuiDutorApp(App[None]):
             self.save_file()
         elif button_id == "btn-translate":
             self.action_translate_current()
+        elif button_id == "btn-translate-edit":
+            self.action_translate_and_edit()
         elif button_id == "btn-translate-all":
             self.action_translate_pending()
+        elif button_id == "btn-next-pending":
+            self.action_next_pending()
         elif button_id == "btn-apply":
             self.apply_meta()
         elif button_id == "btn-settings":

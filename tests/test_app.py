@@ -151,3 +151,77 @@ async def test_open_via_path_input(po_path: Path, tmp_path: Path) -> None:
         assert app.doc is not None
         assert app.query_one("#entries", DataTable).row_count == 5
         assert str(app.doc.path) == str(po_path)
+
+
+async def _wait_for_key(pilot, app: TuiDutorApp, key: str) -> None:
+    for _ in range(20):
+        await pilot.pause()
+        if app.current_key == key:
+            return
+    assert app.current_key == key
+
+
+async def test_next_pending_and_apply_and_next(po_path: Path, tmp_path: Path) -> None:
+    app = TuiDutorApp(
+        path=po_path,
+        db_path=tmp_path / "meta.sqlite3",
+        check_connection=False,
+    )
+    async with app.run_test(size=(150, 50)) as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        assert app.doc is not None
+        table = app.query_one("#entries", DataTable)
+        table.focus()
+        await pilot.press("f8")
+        await _wait_for_key(pilot, app, app.doc.row_key(1))
+
+        app.query_one(TextArea).text = "Adeus"
+        await pilot.press("ctrl+enter")
+        await _wait_for_key(pilot, app, app.doc.row_key(3))
+
+        assert app.doc.entries[1].msgstr == "Adeus"
+        assert app.doc.entries[3].flags == ["fuzzy"]
+        assert app.db.get_meta(po_path, app.doc.row_key(1)).rating == 0
+
+
+async def test_translate_and_edit_focuses_editor(
+    po_path: Path, tmp_path: Path, monkeypatch
+) -> None:
+    import httpx
+
+    import tuidutor.app as app_module
+    from tuidutor.translate import LibreTranslateClient, TranslateConfig
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        value = payload["q"]
+        if isinstance(value, list):
+            return httpx.Response(
+                200, json={"translatedText": [f"PT:{item}" for item in value]}
+            )
+        return httpx.Response(200, json={"translatedText": f"PT:{value}"})
+
+    def factory(config: TranslateConfig) -> LibreTranslateClient:
+        return LibreTranslateClient(config, transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(app_module, "LibreTranslateClient", factory)
+    app = TuiDutorApp(
+        path=po_path,
+        db_path=tmp_path / "meta.sqlite3",
+        check_connection=False,
+    )
+    async with app.run_test(size=(150, 50)) as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        assert app.doc is not None
+        table = app.query_one("#entries", DataTable)
+        table.move_cursor(row=1)
+        await _wait_for_key(pilot, app, app.doc.row_key(1))
+
+        await pilot.press("f5")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        assert app.doc.entries[1].msgstr == "PT:Bye"
+        assert isinstance(app.focused, TextArea)
