@@ -30,6 +30,10 @@ e metadados (tags, nota e avaliação de 0 a 5) guardados em SQLite.
 - Tradução da entrada atual (`Ctrl+T`) ou em lote (`Ctrl+B`) com
   LibreTranslate, incluindo cache em SQLite e marcação automática como
   `fuzzy`.
+- Fluxo **traduzir + editar** (`F5`) que aplica a tradução e já posiciona o
+  cursor no editor para revisão manual.
+- Navegação rápida entre itens não OK (`F8`/`F9`) e atalho para aplicar e
+  pular ao próximo pendente (`Ctrl+Enter`).
 - Tags livres, nota de revisão e avaliação de 0 a 5 estrelas persistidas
   imediatamente no SQLite.
 - Filtros por texto, estado e tag; estatísticas de progresso em tempo real.
@@ -81,8 +85,12 @@ Abra um arquivo pela linha de comando, pelo campo de caminho da barra lateral
 | `Ctrl+T` | Traduzir a entrada atual |
 | `Ctrl+B` | Traduzir em lote as entradas sem tradução visíveis |
 | `Ctrl+N` / `Ctrl+P` | Próxima / anterior |
+| `F8` / `Ctrl+J` | Próximo item não OK (vazio ou `fuzzy`) |
+| `F9` / `Ctrl+L` | Item não OK anterior |
 | `Ctrl+K` | Buscar |
-| `F2` | Focar o editor de tradução |
+| `F2` | Focar o editor de tradução (edição manual) |
+| `F5` | Traduzir e editar manualmente |
+| `Ctrl+Enter` | Aplicar tradução/tags e ir ao próximo não OK |
 | `F3` | Alternar marca `fuzzy` |
 | `F4` | Aplicar tags, avaliação e nota |
 | `Ctrl+,` | Configurações |
@@ -93,6 +101,10 @@ Abra um arquivo pela linha de comando, pelo campo de caminho da barra lateral
 A edição é aplicada ao documento em memória ao trocar de linha, traduzir,
 aplicar metadados ou salvar. O título mostra `● não salvo` enquanto houver
 alterações pendentes. Ao sair com alterações, o app pergunta se deseja salvar.
+
+Para revisar rápido, use `F8` para saltar direto ao próximo item vazio ou
+`fuzzy`, `F5` para traduzir e já editar o resultado, e `Ctrl+Enter` para
+aplicar a tradução/tags e avançar automaticamente ao próximo pendente.
 
 ### Tags e avaliação
 

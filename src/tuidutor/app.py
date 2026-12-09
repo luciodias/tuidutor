@@ -12,8 +12,8 @@ from typing import Any, ClassVar, cast
 
 import polib
 from rich.text import Text
-from textual import on, work
-from textual.app import App, ComposeResult
+from textual import events, on, work
+from textual.app import App, ComposeResult, ScreenStackError
 from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.coordinate import Coordinate
@@ -302,7 +302,7 @@ class TuiDutorApp(App[None]):
         Binding("ctrl+b", "translate_pending", "Lote"),
         Binding("ctrl+n", "next_entry", "Próxima", show=False),
         Binding("ctrl+p", "previous_entry", "Anterior", show=False),
-        Binding("ctrl+j,f8", "next_pending", "Pendente", priority=True),
+        Binding("ctrl+j,f8", "next_pending", "Não OK", priority=True),
         Binding(
             "ctrl+l,f9",
             "previous_pending",
@@ -348,7 +348,6 @@ class TuiDutorApp(App[None]):
         self.batch_worker: Worker[Any] | None = None
         self.translate_worker: Worker[Any] | None = None
         self._search_timer: Timer | None = None
-        self._ignore_highlights = False
 
     def _config_from_db(self) -> TranslateConfig:
         try:
@@ -463,7 +462,10 @@ class TuiDutorApp(App[None]):
             "ou passe o arquivo como argumento: tuidutor caminho/arquivo.po"
         )
         self.query_one("#empty-hint", Static).display = True
-        self._set_status("Ctrl+O abrir · Ctrl+S salvar · Ctrl+T traduzir · ? ajuda")
+        self._set_status(
+            "Ctrl+O abrir · Ctrl+S salvar · Ctrl+T traduzir · "
+            "F8 próximo não OK · ? ajuda"
+        )
 
         await self._refresh_recent()
         self._refresh_stats()
@@ -486,7 +488,16 @@ class TuiDutorApp(App[None]):
         table.add_column("Tradução", key="target", width=source_width)
         table.add_column("Tags / aval.", key="tags", width=16)
 
+    def on_resize(self, event: events.Resize) -> None:
+        # Em terminais estreitos, deixa só os botões essenciais; F5 continua ativo.
+        button = next(iter(self.query("#btn-translate-edit")), None)
+        if button is not None:
+            button.display = event.size.width >= 96
+
     def on_unmount(self) -> None:
+        if self._search_timer is not None:
+            self._search_timer.stop()
+            self._search_timer = None
         self.db.close()
 
     def _update_title(self) -> None:
@@ -709,7 +720,6 @@ class TuiDutorApp(App[None]):
             return
         table = self.query_one("#entries", DataTable)
         selected = keep_key if keep_key is not None else self.current_key
-        self._ignore_highlights = True
         table.clear(columns=False)
         self.row_indices = {}
         visible = self._visible_indices()
@@ -718,7 +728,6 @@ class TuiDutorApp(App[None]):
             self.row_indices[key] = index
             table.add_row(*self._cells(index, self.meta.get(key, EntryMeta())), key=key)
         if not visible:
-            self._ignore_highlights = False
             self._set_empty(
                 "Nenhuma entrada corresponde aos filtros atuais.\n"
                 "Ajuste a busca/estado ou clique em “limpar” nas tags."
@@ -753,15 +762,12 @@ class TuiDutorApp(App[None]):
             editor.display = False
 
     async def _ensure_selection(self, key: str) -> None:
-        try:
-            if self.doc is None:
-                return
-            if key not in self.row_indices:
-                return
-            if self.current_key != key:
-                await self._load_entry(key)
-        finally:
-            self._ignore_highlights = False
+        if self.doc is None:
+            return
+        if key not in self.row_indices:
+            return
+        if self.current_key != key:
+            await self._load_entry(key)
 
     def _source_renderable(self, index: int, entry: polib.POEntry) -> Text:
         assert self.doc is not None
@@ -1352,7 +1358,9 @@ class TuiDutorApp(App[None]):
     # ------------------------------------------------------------------
     @on(DataTable.RowHighlighted, "#entries")
     async def _row_highlighted(self, event: DataTable.RowHighlighted) -> None:
-        if self._ignore_highlights:
+        # Ignora eventos atrasados de linhas que já não são o cursor atual
+        # (a tabela emite um highlight transitório ao ser reconstruída).
+        if event.cursor_row != event.data_table.cursor_row:
             return
         row_key = event.row_key.value
         if row_key is None or row_key == self.current_key:
@@ -1362,7 +1370,7 @@ class TuiDutorApp(App[None]):
 
     @on(DataTable.RowSelected, "#entries")
     async def _row_selected(self, event: DataTable.RowSelected) -> None:
-        if self._ignore_highlights:
+        if event.cursor_row != event.data_table.cursor_row:
             return
         row_key = event.row_key.value
         if row_key is None:
@@ -1415,6 +1423,14 @@ class TuiDutorApp(App[None]):
         self._search_timer = self.set_timer(0.2, self._apply_search)
 
     def _apply_search(self) -> None:
+        if self.doc is None or not self.is_running:
+            return
+        try:
+            screen = self.screen
+        except ScreenStackError:
+            return
+        if not screen.is_attached:
+            return
         self._commit_editor()
         self._refresh_table(keep_key=self.current_key)
 

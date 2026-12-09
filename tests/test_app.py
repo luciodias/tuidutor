@@ -184,6 +184,9 @@ async def test_next_pending_and_apply_and_next(po_path: Path, tmp_path: Path) ->
         assert app.doc.entries[3].flags == ["fuzzy"]
         assert app.db.get_meta(po_path, app.doc.row_key(1)).rating == 0
 
+        await pilot.press("f9")
+        await _wait_for_key(pilot, app, app.doc.row_key(4))
+
 
 async def test_translate_and_edit_focuses_editor(
     po_path: Path, tmp_path: Path, monkeypatch
