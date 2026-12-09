@@ -17,3 +17,6 @@ wheels/
 *.sqlite3-wal
 *.sqlite3-shm
 *.po.*.bak
+
+# Exportações de sessão do ambiente
+session-*.md

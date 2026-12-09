@@ -86,6 +86,7 @@ Abra um arquivo pela linha de comando, pelo campo de caminho da barra lateral
 | `F3` | Alternar marca `fuzzy` |
 | `F4` | Aplicar tags, avaliação e nota |
 | `Ctrl+,` | Configurações |
+| `Esc` | Cancelar tradução em andamento |
 | `?` | Ajuda |
 | `Q` | Sair |
 
@@ -144,6 +145,9 @@ no `pyproject.toml`.
 - O número de formas plurais vem de `Plural-Forms` no cabeçalho; se ausente,
   usa 2 (ou o maior `msgstr_plural` encontrado).
 - Entradas obsoletas (`#~`) não aparecem na tabela.
+- Tags, notas e avaliações são vinculadas ao caminho do arquivo e à chave
+  estável da entrada. Renomear o `.po` ou alterar `msgid`/`msgctxt` desassocia
+  os metadados antigos.
 - A tradução de plurais usa `msgid` para a primeira forma e `msgid_plural` para
   as demais — um heurística adequada para a maioria dos catálogos.
 - Arquivos `.pot` podem ser abertos e traduzidos para gerar um `.po`.

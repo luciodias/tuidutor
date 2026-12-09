@@ -54,5 +54,3 @@ python-version = "3.11"
 [tool.ty.src]
 include = ["src", "tests"]
 
-[tool.ty.rules]
-import-not-found = "ignore"

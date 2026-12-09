@@ -253,6 +253,7 @@ F2            focar a tradução
 F3            alternar marca fuzzy
 F4            aplicar tags, avaliação e nota
 Ctrl+,        configurações do LibreTranslate
+Esc           cancelar tradução em andamento
 ?             esta ajuda
 Q             sair
 
@@ -497,7 +498,9 @@ class TuiDutorApp(App[None]):
         try:
             doc = PoDocument.load(path)
         except (OSError, ValueError) as exc:
-            self.notify(f"Não foi possível abrir: {exc}", severity="error")
+            self.notify(
+                f"Não foi possível abrir: {exc}", severity="error", markup=False
+            )
             self._set_status(f"Erro ao abrir {path}: {exc}", error=True)
             return
 
@@ -564,7 +567,7 @@ class TuiDutorApp(App[None]):
         try:
             result = self.doc.save(backup=backup)
         except OSError as exc:
-            self.notify(f"Falha ao salvar: {exc}", severity="error")
+            self.notify(f"Falha ao salvar: {exc}", severity="error", markup=False)
             self._set_status(f"Falha ao salvar: {exc}", error=True)
             return False
         self._update_title()
@@ -989,7 +992,7 @@ class TuiDutorApp(App[None]):
             async with LibreTranslateClient(self.config) as client:
                 values = await self._translate_texts(client, texts)
         except TranslateError as exc:
-            self.notify(str(exc), severity="error", timeout=8)
+            self.notify(str(exc), severity="error", timeout=8, markup=False)
             self._set_status(str(exc), error=True)
             return
         if self.doc is not doc:
@@ -1063,7 +1066,7 @@ class TuiDutorApp(App[None]):
                         )
                     except TranslateError as exc:
                         failures += 1
-                        self.notify(str(exc), severity="error", timeout=8)
+                        self.notify(str(exc), severity="error", timeout=8, markup=False)
                         break
                     if doc.set_translations(index, values):
                         if self.db.get_bool("fuzzy_after_mt", True):

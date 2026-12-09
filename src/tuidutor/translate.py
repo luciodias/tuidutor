@@ -185,6 +185,16 @@ class LibreTranslateClient:
         except ValueError as exc:
             raise TranslateError("Resposta inválida de /translate") from exc
         translated = data.get("translatedText") if isinstance(data, dict) else None
+        if isinstance(text, list):
+            if not isinstance(translated, list) or not all(
+                isinstance(item, str) for item in translated
+            ):
+                raise TranslateError("Resposta inválida para tradução em lote")
+            if len(translated) != len(text):
+                raise TranslateError(
+                    "LibreTranslate retornou uma quantidade inesperada de textos"
+                )
+            return list(translated)
         if isinstance(translated, str):
             return [translated]
         if isinstance(translated, list) and all(
